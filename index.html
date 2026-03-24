@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyberpunk Tetris - Neon Edition</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-pink: #ff00ff;
+            --bg-dark: #050505;
+            --panel-bg: #111;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow-x: hidden;
+            touch-action: none; /* Evita zoom al tocar controles */
+        }
+
+        .cyber-panel {
+            background: var(--panel-bg);
+            border: 2px solid var(--neon-blue);
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+            border-radius: 10px;
+        }
+
+        #game-container {
+            position: relative;
+            display: inline-block;
+            border: 4px solid #333;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+
+        .hud-text {
+            font-weight: bold;
+            text-shadow: 0 0 5px var(--neon-pink);
+            letter-spacing: 2px;
+        }
+
+        .ctrl-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--neon-blue);
+            color: var(--neon-blue);
+            font-size: 1.5rem;
+        }
+
+        .ctrl-btn:active {
+            background: var(--neon-pink);
+            color: white;
+        }
+
+        #stats-panel {
+            min-width: 150px;
+        }
+
+        @media (max-width: 768px) {
+            .mobile-controls { display: flex !important; }
+        }
+    </style>
+</head>
+<body class="d-flex align-items-center justify-content-center min-vh-100 py-4">
+
+<div class="container text-center">
+    <h1 class="hud-text mb-4 text-uppercase">Neon Tetris</h1>
+
+    <div class="row justify-content-center g-4">
+        <div class="col-md-3 order-2 order-md-1">
+            <div class="cyber-panel p-3 mb-3">
+                <h5 class="text-info">CONFIG</h5>
+                <label class="form-label small">Velocidad</label>
+                <select id="difficulty" class="form-select form-select-sm bg-dark text-white border-secondary mb-3">
+                    <option value="1000">Principiante</option>
+                    <option value="600" selected>Normal</option>
+                    <option value="300">Ciber-Ninja</option>
+                    <option value="100">Velocidad Luz</option>
+                </select>
+                <button id="start-btn" class="btn btn-outline-info w-100 fw-bold">NUEVA PARTIDA</button>
+            </div>
+        </div>
+
+        <div class="col-md-auto order-1 order-md-2">
+            <div id="game-container" class="cyber-panel">
+                <canvas id="tetris" width="240" height="400"></canvas>
+            </div>
+        </div>
+
+        <div class="col-md-3 order-3 order-md-3">
+            <div id="stats-panel" class="cyber-panel p-3 h-100">
+                <h5 class="text-info">HUD</h5>
+                <div class="mb-3">
+                    <span class="d-block small">PUNTOS</span>
+                    <span id="score" class="fs-2 hud-text text-white">0</span>
+                </div>
+                <div class="mb-3">
+                    <span class="d-block small">TIEMPO</span>
+                    <span id="timer" class="fs-3 text-warning">02:00</span>
+                </div>
+                <hr class="border-secondary">
+                <p class="small text-muted d-none d-md-block">
+                    ⌨️ Flechas: Mover<br>
+                    ⌨️ Z/X: Rotar<br>
+                    ⌨️ Espacio: Caída
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="mobile-controls d-none justify-content-center mt-4 gap-2 flex-wrap">
+        <div class="d-flex gap-2 w-100 justify-content-center">
+            <button class="ctrl-btn" onmousedown="handleManualMove(-1)" ontouchstart="handleManualMove(-1)">←</button>
+            <button class="ctrl-btn" onmousedown="handleRotate()" ontouchstart="handleRotate()">↻</button>
+            <button class="ctrl-btn" onmousedown="handleManualMove(1)" ontouchstart="handleManualMove(1)">→</button>
+        </div>
+        <div class="d-flex gap-2 w-100 justify-content-center mt-2">
+            <button class="ctrl-btn" onmousedown="handleDrop()" ontouchstart="handleDrop()">↓</button>
+            <button class="ctrl-btn w-50" style="border-radius: 10px;" onmousedown="handleHardDrop()" ontouchstart="handleHardDrop()">SPACE</button>
+        </div>
+    </div>
+</div>
+
+<script>
+/** LÓGICA DEL JUEGO **/
+const canvas = document.getElementById('tetris');
+const context = canvas.getContext('2d');
+const scoreElement = document.getElementById('score');
+const timerElement = document.getElementById('timer');
+const startBtn = document.getElementById('start-btn');
+
+context.scale(20, 20);
+
+// Piezas y Colores
+const pieces = 'ILJOTSZ';
+const colors = [
+    null,
+    '#00f3ff', // I - Cyan
+    '#ff00ff', // L - Pink
+    '#ff8e0d', // J - Orange
+    '#f9ff00', // O - Yellow
+    '#00ff00', // T - Green
+    '#ff0000', // S - Red
+    '#7000ff', // Z - Purple
+];
+
+function createPiece(type) {
+    if (type === 'I') return [[0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0]];
+    if (type === 'L') return [[0, 2, 0], [0, 2, 0], [0, 2, 2]];
+    if (type === 'J') return [[0, 3, 0], [0, 3, 0], [3, 3, 0]];
+    if (type === 'O') return [[4, 4], [4, 4]];
+    if (type === 'T') return [[0, 5, 0], [5, 5, 5], [0, 0, 0]];
+    if (type === 'S') return [[0, 6, 6], [6, 6, 0], [0, 0, 0]];
+    if (type === 'Z') return [[7, 7, 0], [0, 7, 7], [0, 0, 0]];
+}
+
+function createMatrix(w, h) {
+    const matrix = [];
+    while (h--) matrix.push(new Array(w).fill(0));
+    return matrix;
+}
+
+// Dibujado
+function draw() {
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    drawMatrix(arena, {x: 0, y: 0});
+    drawMatrix(player.matrix, player.pos);
+}
+
+function drawMatrix(matrix, offset) {
+    matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+            if (value !== 0) {
+                // Sombra de neón
+                context.shadowBlur = 10;
+                context.shadowColor = colors[value];
+                context.fillStyle = colors[value];
+                context.fillRect(x + offset.x, y + offset.y, 1, 1);
+                // Borde interno
+                context.shadowBlur = 0;
+                context.strokeStyle = 'white';
+                context.lineWidth = 0.05;
+                context.strokeRect(x + offset.x, y + offset.y, 1, 1);
+            }
+        });
+    });
+}
+
+// Colisiones y Movimiento
+function arenaSweep() {
+    let rowCount = 1;
+    outer: for (let y = arena.length - 1; y > 0; --y) {
+        for (let x = 0; x < arena[y].length; ++x) {
+            if (arena[y][x] === 0) continue outer;
+        }
+        const row = arena.splice(y, 1)[0].fill(0);
+        arena.unshift(row);
+        ++y;
+        player.score += rowCount * 100;
+        rowCount *= 2;
+    }
+    updateScore();
+}
+
+function collide(arena, player) {
+    const [m, o] = [player.matrix, player.pos];
+    for (let y = 0; y < m.length; ++y) {
+        for (let x = 0; x < m[y].length; ++x) {
+            if (m[y][x] !== 0 && (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function merge(arena, player) {
+    player.matrix.forEach((row, y) => {
+        row.forEach((value, x) => {
+            if (value !== 0) arena[y + player.pos.y][x + player.pos.x] = value;
+        });
+    });
+}
+
+function playerDrop() {
+    player.pos.y++;
+    if (collide(arena, player)) {
+        player.pos.y--;
+        merge(arena, player);
+        playerReset();
+        arenaSweep();
+    }
+    dropCounter = 0;
+}
+
+function playerMove(dir) {
+    player.pos.x += dir;
+    if (collide(arena, player)) player.pos.x -= dir;
+}
+
+function playerReset() {
+    player.matrix = createPiece(pieces[pieces.length * Math.random() | 0]);
+    player.pos.y = 0;
+    player.pos.x = (arena[0].length / 2 | 0) - (player.matrix[0].length / 2 | 0);
+    if (collide(arena, player)) {
+        arena.forEach(row => row.fill(0));
+        player.score = 0;
+        updateScore();
+        alert("GAME OVER - Reintentando...");
+    }
+}
+
+function playerRotate(dir) {
+    const pos = player.pos.x;
+    let offset = 1;
+    rotate(player.matrix, dir);
+    while (collide(arena, player)) {
+        player.pos.x += offset;
+        offset = -(offset + (offset > 0 ? 1 : -1));
+        if (offset > player.matrix[0].length) {
+            rotate(player.matrix, -dir);
+            player.pos.x = pos;
+            return;
+        }
+    }
+}
+
+function rotate(matrix, dir) {
+    for (let y = 0; y < matrix.length; ++y) {
+        for (let x = 0; x < y; ++x) {
+            [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+        }
+    }
+    if (dir > 0) matrix.forEach(row => row.reverse());
+    else matrix.reverse();
+}
+
+// Interfaz y Tiempo
+let dropCounter = 0;
+let dropInterval = 600;
+let lastTime = 0;
+let timeLeft = 120;
+let gameRunning = false;
+
+function update(time = 0) {
+    if (!gameRunning) return;
+    const deltaTime = time - lastTime;
+    lastTime = time;
+    dropCounter += deltaTime;
+    if (dropCounter > dropInterval) playerDrop();
+    draw();
+    requestAnimationFrame(update);
+}
+
+function updateScore() {
+    scoreElement.innerText = player.score;
+}
+
+function startTimer() {
+    const interval = setInterval(() => {
+        if (!gameRunning) { clearInterval(interval); return; }
+        timeLeft--;
+        let mins = Math.floor(timeLeft / 60);
+        let secs = timeLeft % 60;
+        timerElement.innerText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        if (timeLeft <= 0) {
+            gameRunning = false;
+            alert("¡TIEMPO AGOTADO! Puntaje final: " + player.score);
+            clearInterval(interval);
+        }
+    }, 1000);
+}
+
+// Eventos de Control
+document.addEventListener('keydown', event => {
+    if (event.keyCode === 37) playerMove(-1);
+    else if (event.keyCode === 39) playerMove(1);
+    else if (event.keyCode === 40) playerDrop();
+    else if (event.keyCode === 90) playerRotate(-1); // Z
+    else if (event.keyCode === 88) playerRotate(1);  // X
+    else if (event.keyCode === 32) { // Espacio (Hard Drop)
+        while(!collide(arena, player)) player.pos.y++;
+        player.pos.y--;
+        merge(arena, player);
+        playerReset();
+        arenaSweep();
+    }
+});
+
+// Mouse Drag & Click
+let isDragging = false;
+canvas.addEventListener('mousedown', () => isDragging = true);
+window.addEventListener('mouseup', () => isDragging = false);
+canvas.addEventListener('mousemove', e => {
+    if (isDragging) {
+        const rect = canvas.getBoundingClientRect();
+        const root = document.documentElement;
+        const mouseX = e.clientX - rect.left - root.scrollLeft;
+        const boardX = Math.floor(mouseX / (rect.width / 12));
+        if (boardX !== player.pos.x) player.pos.x = boardX;
+    }
+});
+canvas.addEventListener('click', () => playerRotate(1));
+
+// Helpers para botones móviles
+function handleManualMove(dir) { playerMove(dir); }
+function handleRotate() { playerRotate(1); }
+function handleDrop() { playerDrop(); }
+function handleHardDrop() {
+    while(!collide(arena, player)) player.pos.y++;
+    player.pos.y--;
+    merge(arena, player);
+    playerReset();
+    arenaSweep();
+}
+
+const arena = createMatrix(12, 20);
+const player = {
+    pos: {x: 0, y: 0},
+    matrix: null,
+    score: 0,
+};
+
+startBtn.addEventListener('click', () => {
+    dropInterval = parseInt(document.getElementById('difficulty').value);
+    timeLeft = 120;
+    player.score = 0;
+    arena.forEach(row => row.fill(0));
+    playerReset();
+    updateScore();
+    gameRunning = true;
+    lastTime = performance.now();
+    startTimer();
+    update();
+});
+
+// Inicializar dibujo vacío
+draw();
+</script>
+
+</body>
+</html>
